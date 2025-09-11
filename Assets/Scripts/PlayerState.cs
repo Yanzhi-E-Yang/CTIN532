@@ -15,9 +15,17 @@ public class PlayerState : MonoBehaviour
     public float shakeSpeed = 20f;
 
     private Eat eatComponent;
+    private Poop poopComponent;
     private bool wasEating = false; // Track previous eating state
     private Vector3 originalPosition; // Store original position for shake effect
     private bool isShaking = false; // Track if currently shaking
+    
+    [Header("Injured State")]
+    public float defaultInjuredDuration = 1f;
+    public float defaultKnockbackForce = 10f;
+    private bool isInjured = false;
+    private float injuredTimer = 0f;
+    private Rigidbody2D rb;
     
     // Public property to get the base position (without shake)
     public Vector3 BasePosition => originalPosition;
@@ -31,7 +39,9 @@ public class PlayerState : MonoBehaviour
         }
 
         eatComponent = GetComponent<Eat>();
+        poopComponent = GetComponent<Poop>();
         originalPosition = transform.position; // Store initial position
+        rb = GetComponent<Rigidbody2D>();
     }
 
     // Update is called once per frame
@@ -40,6 +50,7 @@ public class PlayerState : MonoBehaviour
         UpdateSpriteByInput();
         UpdateShakeEffect();
         UpdateBasePosition();
+        UpdateInjuredTimer();
     }
 
     private void UpdateSpriteByInput()
@@ -83,6 +94,44 @@ public class PlayerState : MonoBehaviour
         }
     }
 
+    private void UpdateInjuredTimer()
+    {
+        if (!isInjured)
+        {
+            return;
+        }
+        injuredTimer -= Time.deltaTime;
+        if (injuredTimer <= 0f)
+        {
+            isInjured = false;
+        }
+    }
+
+    public bool IsMovementLocked()
+    {
+        return isInjured;
+    }
+
+    public void ApplyInjury(Vector2 sourcePosition, float duration, float knockbackForce)
+    {
+        isInjured = true;
+        injuredTimer = Mathf.Max(duration, 0f);
+
+        if (rb != null)
+        {
+            Vector2 pushDir = ((Vector2)transform.position - sourcePosition).normalized;
+            if (pushDir.sqrMagnitude < 0.0001f)
+            {
+                pushDir = Vector2.right; // fallback
+            }
+            Vector2 newVelocity = rb.linearVelocity;
+            newVelocity.x = pushDir.x * knockbackForce;
+            // Optionally add a small vertical bump without overriding downward fast falls
+            newVelocity.y = Mathf.Max(newVelocity.y, knockbackForce * 0.25f);
+            rb.linearVelocity = newVelocity;
+        }
+    }
+
     private void StartShake()
     {
         isShaking = true;
@@ -92,7 +141,7 @@ public class PlayerState : MonoBehaviour
     private void StopShake()
     {
         isShaking = false;
-        transform.position = originalPosition; // Return to original position
+        originalPosition = transform.position; // Update original position to current position
     }
 
     private void UpdateShakeEffect()
@@ -159,10 +208,35 @@ public class PlayerState : MonoBehaviour
         {
             playerRenderer.sprite = target;
         }
+        else if (target == null)
+        {
+            // If no target sprite found, default to idle
+            if (idleSprite != null && playerRenderer.sprite != idleSprite)
+            {
+                playerRenderer.sprite = idleSprite;
+            }
+        }
     }
 
     private GameObject GetCurrentlyHeldFood()
     {
+        // Check if player has remaining poops to spawn (even if no food is physically held)
+        if (poopComponent != null && !poopComponent.IsCompletelyDoneWithPoops())
+        {
+            // Return a dummy object with the name of the last eaten food type
+            string foodType = poopComponent.GetLastEatenFoodType();
+            if (!string.IsNullOrEmpty(foodType))
+            {
+                GameObject dummyFood = new GameObject(foodType);
+                return dummyFood;
+            }
+            else
+            {
+                // If no food type is stored but poops exist, return null to go to idle
+                return null;
+            }
+        }
+        
         if (eatComponent == null || eatComponent.holdPoint == null)
         {
             return null;

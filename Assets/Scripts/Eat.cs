@@ -8,7 +8,7 @@ public class Eat : MonoBehaviour
     public float detectDistance = 0.6f;
     public Transform holdPoint;
 
-    private GameObject heldFood;
+    public GameObject heldFood;
     private SpriteRenderer spriteRenderer;
     private Food animatingFood;
 
@@ -29,6 +29,7 @@ public class Eat : MonoBehaviour
     // Update is called once per frame
     void Update()
     {
+        // Check for pickup start (key pressed down)
         if (Input.GetKeyDown(KeyCode.E))
         {
             if (heldFood == null && animatingFood == null)
@@ -41,6 +42,17 @@ public class Eat : MonoBehaviour
                 DropFood();
             }
         }
+        
+        // Check for pickup cancellation (key released while animating)
+        if (Input.GetKeyUp(KeyCode.E))
+        {
+            if (animatingFood != null)
+            {
+                Debug.Log("Cancelling food pickup animation");
+                animatingFood.CancelPickupAnimation();
+                animatingFood = null;
+            }
+        }
     }
 
     private void TryPickupFood()
@@ -50,6 +62,10 @@ public class Eat : MonoBehaviour
         Vector2 origin = (Vector2)transform.position + new Vector2(facing * detectDistance, 0f);
 
         Collider2D[] hits = Physics2D.OverlapCircleAll(origin, detectRadius);
+        
+        Food nearestFood = null;
+        float nearestDistance = float.MaxValue;
+        
         foreach (var hit in hits)
         {
             if (hit == null || hit.attachedRigidbody == null) continue;
@@ -57,13 +73,44 @@ public class Eat : MonoBehaviour
             bool isFood = string.IsNullOrEmpty(foodTag) || hit.CompareTag(foodTag);
             if (!isFood) continue;
 
+            // Check if the food is actually in front of the player
+            Vector2 directionToFood = (hit.transform.position - transform.position).normalized;
+            Vector2 playerFacingDirection = new Vector2(facing, 0f);
+            
+            // Use dot product to check if food is in front (dot product > 0 means same general direction)
+            float dotProduct = Vector2.Dot(directionToFood, playerFacingDirection);
+            if (dotProduct <= 0f) continue; // Food is behind or to the side, skip it
+
             Food foodComponent = hit.GetComponent<Food>();
-            if (foodComponent != null && !foodComponent.IsMovingToPlayer() && !foodComponent.isHeld)
+            if (foodComponent != null)
             {
-                animatingFood = foodComponent;
-                foodComponent.StartPickupAnimation(transform);
-                return;
+                // Debug logging to help identify why food can't be picked up
+                bool canPickup = foodComponent.CanBePickedUp();
+                if (!canPickup)
+                {
+                    Debug.Log($"Food {hit.name} cannot be picked up - IsMovingToPlayer: {foodComponent.IsMovingToPlayer()}, isHeld: {foodComponent.isHeld}");
+                }
+                
+                if (canPickup)
+                {
+                    // Calculate distance to this food
+                    float distance = Vector2.Distance(transform.position, hit.transform.position);
+                    
+                    // Check if this is the nearest food so far
+                    if (distance < nearestDistance)
+                    {
+                        nearestDistance = distance;
+                        nearestFood = foodComponent;
+                    }
+                }
             }
+        }
+        
+        // Pick up the nearest food if found
+        if (nearestFood != null)
+        {
+            animatingFood = nearestFood;
+            nearestFood.StartPickupAnimation(transform);
         }
     }
 
@@ -108,8 +155,15 @@ public class Eat : MonoBehaviour
     {
         if (heldFood == null) return;
 
-        // Unparent
+        // Determine facing direction
+        int facing = (spriteRenderer != null && spriteRenderer.flipX) ? 1 : -1;
+        
+        // Calculate drop position in front of player
+        Vector3 dropPosition = transform.position + new Vector3(facing * detectDistance, 0f, 0f);
+        
+        // Unparent and position in front of player
         heldFood.transform.SetParent(null);
+        heldFood.transform.position = dropPosition;
 
         // Restore physics
         Rigidbody2D rb = heldFood.GetComponent<Rigidbody2D>();
@@ -117,7 +171,6 @@ public class Eat : MonoBehaviour
         {
             rb.isKinematic = false;
             // Give a tiny nudge forward so it doesn't overlap the player
-            int facing = (spriteRenderer != null && spriteRenderer.flipX) ? 1 : -1;
             rb.linearVelocity = new Vector2(0.5f * facing, 0f);
         }
 

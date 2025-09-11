@@ -15,12 +15,14 @@ public class Movement : MonoBehaviour
     private bool isGrounded;
     private float horizontalInput;
     private SpriteRenderer spriteRenderer;
+    private PlayerState playerState;
     
     // Start is called once before the first execution of Update after the MonoBehaviour is created
     void Start()
     {
         rb = GetComponent<Rigidbody2D>();
         spriteRenderer = GetComponent<SpriteRenderer>();
+        playerState = GetComponent<PlayerState>();
         
         // Create ground check if it doesn't exist
         if (groundCheck == null)
@@ -41,14 +43,21 @@ public class Movement : MonoBehaviour
     // Update is called once per frame
     void Update()
     {
-        // Get horizontal input (A/D keys)
-        horizontalInput = Input.GetAxisRaw("Horizontal");
+        if (playerState != null && playerState.IsMovementLocked())
+        {
+            horizontalInput = 0f;
+        }
+        else
+        {
+            // Get horizontal input (A/D keys)
+            horizontalInput = Input.GetAxisRaw("Horizontal");
+        }
         
         // Check if player is grounded
         isGrounded = Physics2D.OverlapCircle(groundCheck.position, groundCheckRadius, groundLayer);
         
         // Jump input (Space key)
-        if (Input.GetKeyDown(KeyCode.Space) && isGrounded)
+        if ((playerState == null || !playerState.IsMovementLocked()) && Input.GetKeyDown(KeyCode.Space) && isGrounded)
         {
             Jump();
         }
@@ -62,6 +71,10 @@ public class Movement : MonoBehaviour
     
     void Move()
     {
+        if (playerState != null && playerState.IsMovementLocked())
+        {
+            return; // do not override knockback while injured
+        }
         // Set horizontal velocity while preserving vertical velocity
         Vector2 velocity = rb.linearVelocity;
         velocity.x = horizontalInput * moveSpeed;
